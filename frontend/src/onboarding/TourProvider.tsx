@@ -14,6 +14,7 @@ import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '../components/ui';
 import { cn } from '../lib/cn';
+import { useSession } from '../lib/session';
 import { markMilestone } from './milestones';
 import { TOUR_STEPS, type TourStep } from './tourSteps';
 
@@ -24,13 +25,26 @@ import { TOUR_STEPS, type TourStep } from './tourSteps';
  */
 
 const SEEN_KEY = 'apex.onboarding.tourSeen';
+/** Per-user save point: the step the user was on when they left the tour. */
+const PROGRESS_KEY = 'apex.onboarding.tourProgress';
+/** Hides the "Resume tour" card for this browser session only (the save point stays). */
+const RESUME_DISMISSED_KEY = 'apex.onboarding.resumeDismissed';
 
 interface TourValue {
   active: boolean;
+  /** Start the tour: from the beginning, or from a specific step (checklist "Show me"). */
   start: (fromStepId?: string) => void;
+  /** Leave the tour; the current step is kept as the save point. */
   stop: () => void;
-  /** True once the user finished or skipped the tour on this browser. */
+  /** True once the user finished or left the tour on this browser. */
   seen: boolean;
+  /** Saved step (0-based) to resume from, or null when there is nothing to resume. */
+  resumeIndex: number | null;
+  /** Continue from the save point. */
+  resume: () => void;
+  /** Whether the floating "Resume tour" card should show. */
+  showResumeCard: boolean;
+  dismissResumeCard: () => void;
 }
 
 const TourContext = createContext<TourValue | null>(null);
@@ -40,6 +54,36 @@ function readSeen() {
     return localStorage.getItem(SEEN_KEY) === '1';
   } catch {
     return true; // no storage: don't nag
+  }
+}
+
+/** Saved step id -> index in the current step list (steps may be added or reordered later). */
+function readProgress(key: string): number | null {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const { stepId } = JSON.parse(raw) as { stepId?: string };
+    const i = TOUR_STEPS.findIndex((st) => st.id === stepId);
+    return i > 0 ? i : null; // step 1 is the intro: nothing to resume
+  } catch {
+    return null;
+  }
+}
+
+function writeProgress(key: string, index: number | null) {
+  try {
+    if (index === null || index <= 0) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify({ stepId: TOUR_STEPS[index].id, savedAt: new Date().toISOString() }));
+  } catch {
+    /* storage unavailable: progress lasts for this visit */
+  }
+}
+
+function readSessionFlag(key: string) {
+  try {
+    return sessionStorage.getItem(key) === '1';
+  } catch {
+    return false;
   }
 }
 
@@ -56,8 +100,24 @@ function findTarget(ids: string[] | undefined): HTMLElement | null {
 }
 
 export function TourProvider({ children }: { children: ReactNode }) {
+  const { actor, userId } = useSession();
+  // Each person has their own save point (several people may share a browser).
+  const progressKey = `${PROGRESS_KEY}:${userId ?? actor.name}`;
   const [index, setIndex] = useState<number | null>(null);
+  const indexRef = useRef<number | null>(null);
+  indexRef.current = index;
   const [seen, setSeen] = useState(readSeen);
+  const [resumeIndex, setResumeIndex] = useState<number | null>(() => readProgress(progressKey));
+  const [cardDismissed, setCardDismissed] = useState(() => readSessionFlag(RESUME_DISMISSED_KEY));
+
+  // Another user signed in (or demo persona switched): load their save point.
+  useEffect(() => setResumeIndex(readProgress(progressKey)), [progressKey]);
+
+  // Save point: every step the user reaches is remembered.
+  useEffect(() => {
+    if (index === null) return;
+    writeProgress(progressKey, index);
+  }, [index, progressKey]);
 
   const markSeen = useCallback(() => {
     setSeen(true);
@@ -68,20 +128,57 @@ export function TourProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const showCardAgain = useCallback(() => {
+    setCardDismissed(false);
+    try {
+      sessionStorage.removeItem(RESUME_DISMISSED_KEY);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  /** Leave mid-way: keep the save point so the user can pick up where they left off. */
+  const exit = useCallback(() => {
+    const i = indexRef.current;
+    const keep = i !== null && i > 0 ? i : null;
+    writeProgress(progressKey, keep);
+    setResumeIndex(keep);
+    setIndex(null);
+    showCardAgain();
+    markSeen();
+  }, [progressKey, markSeen, showCardAgain]);
+
+  /** Completed: nothing left to resume. */
+  const finish = useCallback(() => {
+    writeProgress(progressKey, null);
+    setResumeIndex(null);
+    setIndex(null);
+    markMilestone('tour_done');
+    markSeen();
+  }, [progressKey, markSeen]);
+
   const value = useMemo<TourValue>(
     () => ({
       active: index !== null,
       seen,
       start: (fromStepId) => {
-        const i = fromStepId ? TOUR_STEPS.findIndex((s) => s.id === fromStepId) : 0;
+        const i = fromStepId ? TOUR_STEPS.findIndex((st) => st.id === fromStepId) : 0;
         setIndex(Math.max(0, i));
       },
-      stop: () => {
-        setIndex(null);
-        markSeen();
+      stop: exit,
+      resumeIndex,
+      resume: () => setIndex(resumeIndex ?? 0),
+      showResumeCard: index === null && resumeIndex !== null && !cardDismissed,
+      dismissResumeCard: () => {
+        setCardDismissed(true);
+        try {
+          sessionStorage.setItem(RESUME_DISMISSED_KEY, '1');
+        } catch {
+          /* ignore */
+        }
       },
     }),
-    [index, seen, markSeen],
+    [index, seen, exit, resumeIndex, cardDismissed],
   );
 
   return (
@@ -94,12 +191,10 @@ export function TourProvider({ children }: { children: ReactNode }) {
           total={TOUR_STEPS.length}
           onBack={() => setIndex((i) => Math.max(0, (i ?? 0) - 1))}
           onNext={() => {
-            if (index >= TOUR_STEPS.length - 1) {
-              markMilestone('tour_done');
-              value.stop();
-            } else setIndex(index + 1);
+            if (index >= TOUR_STEPS.length - 1) finish();
+            else setIndex(index + 1);
           }}
-          onClose={value.stop}
+          onClose={exit}
         />
       )}
     </TourContext.Provider>
@@ -324,8 +419,12 @@ function TourOverlay({
         </div>
 
         <div className="flex items-center justify-between gap-2">
-          <button onClick={onClose} className="text-[13px] text-muted hover:text-fg">
-            {index === 0 ? 'Not now' : 'Skip tour'}
+          <button
+            onClick={onClose}
+            className="text-[13px] text-muted hover:text-fg"
+            title={index === 0 ? undefined : 'Your place is saved. Resume any time from the ? menu.'}
+          >
+            {index === 0 ? 'Not now' : 'Exit tour'}
           </button>
           <div className="flex gap-2">
             {index > 0 && (

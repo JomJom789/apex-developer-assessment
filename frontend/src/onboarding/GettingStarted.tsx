@@ -1,10 +1,11 @@
-import { Check, ChevronDown, CircleHelp, Compass, ListChecks, PartyPopper, RotateCcw } from 'lucide-react';
+import { Check, ChevronDown, CircleHelp, Compass, ListChecks, PartyPopper, Play, RotateCcw, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '../components/ui';
 import { cn } from '../lib/cn';
 import { markMilestone, onMilestone, readMilestones, resetMilestones, type Milestone } from './milestones';
 import { useTour } from './TourProvider';
+import { TOUR_STEPS } from './tourSteps';
 
 interface Task {
   id: Milestone;
@@ -88,7 +89,7 @@ export function GettingStarted() {
     return () => window.removeEventListener('apex:open-checklist', h);
   }, []);
 
-  if (hidden || tour.active) return null;
+  if (tour.active || (hidden && !tour.showResumeCard)) return null;
 
   const count = TASKS.filter((t) => done.has(t.id)).length;
   const all = count === TASKS.length;
@@ -105,8 +106,9 @@ export function GettingStarted() {
   };
 
   return (
-    <div className="fixed bottom-4 left-4 z-40 w-[min(340px,calc(100vw-2rem))] lg:left-64">
-      {open ? (
+    <div className="fixed bottom-4 left-4 z-40 flex w-[min(340px,calc(100vw-2rem))] flex-col gap-2 lg:left-64">
+      {tour.showResumeCard && <ResumeTourCard />}
+      {hidden ? null : open ? (
         <section aria-label="Getting started" className="modal-in rounded-xl border border-line-strong bg-panel shadow-2xl">
           <header className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
             <div>
@@ -174,6 +176,7 @@ export function GettingStarted() {
           </footer>
         </section>
       ) : (
+        <div>
         <button
           onClick={() => toggle(true)}
           className={cn(
@@ -204,6 +207,7 @@ export function GettingStarted() {
             {count}/{TASKS.length}
           </span>
         </button>
+        </div>
       )}
     </div>
   );
@@ -266,6 +270,24 @@ export function HelpButton() {
         <>
           <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
           <div role="menu" className="absolute right-0 z-40 mt-2 w-60 rounded-lg border border-line-strong bg-panel p-1 shadow-xl">
+            {tour.resumeIndex !== null && (
+              <button
+                role="menuitem"
+                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-raised"
+                onClick={() => {
+                  setOpen(false);
+                  tour.resume();
+                }}
+              >
+                <Play className="size-4 text-brand-strong" />
+                <span>
+                  Resume the tour
+                  <span className="block text-xs text-faint">
+                    From step {tour.resumeIndex + 1} of {TOUR_STEPS.length}
+                  </span>
+                </span>
+              </button>
+            )}
             <button
               role="menuitem"
               className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-raised"
@@ -274,7 +296,7 @@ export function HelpButton() {
                 tour.start();
               }}
             >
-              <Compass className="size-4 text-brand-strong" /> Replay the guided tour
+              <Compass className="size-4 text-brand-strong" /> {tour.resumeIndex !== null ? 'Restart the tour from the beginning' : 'Replay the guided tour'}
             </button>
             <button
               role="menuitem"
@@ -291,6 +313,43 @@ export function HelpButton() {
         </>
       )}
     </div>
+  );
+}
+
+/** Shown after leaving the tour part-way: pick up from the saved step. */
+function ResumeTourCard() {
+  const tour = useTour();
+  if (tour.resumeIndex === null) return null;
+  const step = TOUR_STEPS[tour.resumeIndex];
+  const pct = Math.round((tour.resumeIndex / TOUR_STEPS.length) * 100);
+  return (
+    <section aria-label="Resume the guided tour" className="modal-in rounded-xl border border-line-strong bg-panel p-4 shadow-2xl">
+      <div className="flex items-start gap-3">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand-strong">
+          <Compass className="size-4" aria-hidden />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold">Tour paused</p>
+          <p className="mt-0.5 truncate text-xs text-muted">
+            Step {tour.resumeIndex + 1} of {TOUR_STEPS.length}: {step.title}
+          </p>
+        </div>
+        <button onClick={tour.dismissResumeCard} className="-m-1 rounded p-1 text-faint hover:bg-raised hover:text-fg" aria-label="Dismiss (resume later from the ? menu)" title="Resume later from the ? menu">
+          <X className="size-4" />
+        </button>
+      </div>
+      <div className="mt-3 h-1 overflow-hidden rounded-full bg-line-strong" aria-hidden>
+        <div className="h-full rounded-full bg-brand" style={{ width: `${pct}%` }} />
+      </div>
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <button onClick={() => tour.start()} className="text-[13px] text-muted hover:text-fg">
+          Start over
+        </button>
+        <Button size="sm" variant="primary" icon={<Play className="size-3.5" />} onClick={tour.resume}>
+          Resume tour
+        </Button>
+      </div>
+    </section>
   );
 }
 
