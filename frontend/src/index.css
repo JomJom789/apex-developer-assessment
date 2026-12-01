@@ -1,0 +1,190 @@
+@import 'tailwindcss';
+
+/* Design tokens. Two themes share the same token names:
+   LIGHT (default): white surfaces, Apex red accents, near-black text.
+   DARK ([data-theme='dark'] on <html>): graphite surfaces, brighter red accents.
+   Amber / green / blue stay as status signals (warning, OK, info). The brand red is a
+   brighter scarlet, and "critical" a deeper crimson that pulses, so the two stay distinct. */
+@theme {
+  --color-ink: #f7f7f8; /* app background */
+  --color-panel: #ffffff; /* cards, panels, inputs */
+  --color-raised: #f4f1f1; /* hover / subtle fill */
+  --color-line: #ebe7e7;
+  --color-line-strong: #dbd4d4;
+  --color-fg: #1d1a1b;
+  --color-muted: #5f5759;
+  --color-faint: #958b8d;
+
+  /* Brand: Apex red */
+  --color-brand: #e0342f;
+  --color-brand-strong: #b8221e;
+  --color-brand-soft: #fdeceb;
+
+  /* Status signals */
+  --color-apex: #b4161b; /* critical / danger */
+  --color-apex-soft: #fbe5e5;
+  --color-amber: #a86200;
+  --color-amber-soft: #fff3df;
+  --color-green: #18875a;
+  --color-green-soft: #e2f4eb;
+  --color-sky: #2a73c4; /* info */
+  --color-sky-soft: #e8f1fb;
+
+  /* Overlay behind modals and drawers */
+  --color-scrim: rgb(24 18 19 / 0.32);
+
+  --shadow-xl: 0 12px 28px -8px rgb(40 20 22 / 0.14), 0 4px 10px -4px rgb(40 20 22 / 0.08);
+  --shadow-2xl: 0 24px 56px -12px rgb(40 20 22 / 0.22), 0 8px 20px -8px rgb(40 20 22 / 0.1);
+  --shadow-card: 0 1px 2px rgb(40 20 22 / 0.04), 0 1px 3px rgb(40 20 22 / 0.04);
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+  --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  /* Condensed industrial face, used only for unit / document identifiers. */
+  --font-ident: 'Barlow Condensed', 'Arial Narrow', ui-sans-serif, sans-serif;
+}
+
+/* Dark theme: same tokens, new values. Utilities read the variables, so every
+   component follows without per-component dark: classes. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-ink: #121214;
+  --color-panel: #1a1a1d;
+  --color-raised: #232326;
+  --color-line: #2c2c30;
+  --color-line-strong: #3b3b40;
+  --color-fg: #ecebec;
+  --color-muted: #a19b9d;
+  --color-faint: #6f696b;
+
+  --color-brand: #ef4a44;
+  --color-brand-strong: #ff7b75;
+  --color-brand-soft: #ef4a4421;
+
+  --color-apex: #ff5c63;
+  --color-apex-soft: #ff5c631f;
+  --color-amber: #f2a93b;
+  --color-amber-soft: #f2a93b1f;
+  --color-green: #3fb884;
+  --color-green-soft: #3fb8841f;
+  --color-sky: #6ea8fe;
+  --color-sky-soft: #6ea8fe1f;
+
+  --color-scrim: rgb(0 0 0 / 0.6);
+
+  --shadow-xl: 0 12px 28px -8px rgb(0 0 0 / 0.5), 0 4px 10px -4px rgb(0 0 0 / 0.3);
+  --shadow-2xl: 0 24px 56px -12px rgb(0 0 0 / 0.6), 0 8px 20px -8px rgb(0 0 0 / 0.35);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-ink text-fg font-sans antialiased;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--color-brand) 22%, transparent);
+  }
+}
+
+/* Identifier treatment: TR-204, WO-2304, OTR-1043 read like trailer markings. */
+.ident {
+  white-space: nowrap;
+  font-family: var(--font-ident);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Press feedback for buttons: the interface confirms it heard the tap. */
+.press {
+  transition-property: color, background-color, border-color, box-shadow, transform;
+  transition-duration: 160ms;
+  transition-timing-function: var(--ease-out);
+}
+.press:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Sideways-scrolling rows: thin scrollbar for mouse users, none on touch (swipe instead). */
+.scroll-row {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-strong) transparent;
+}
+@media (pointer: coarse) {
+  .scroll-row {
+    scrollbar-width: none;
+  }
+  .scroll-row::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-strong) transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-apex) 40%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+.pulse-critical {
+  animation: pulse-ring 1.6s ease-out infinite;
+}
+
+@keyframes drawer-in {
+  from {
+    transform: translateX(16px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+.drawer-in {
+  animation: drawer-in 0.18s ease-out;
+}
+
+@keyframes modal-in {
+  from {
+    transform: translateY(12px) scale(0.985);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+.modal-in {
+  animation: modal-in 0.16s ease-out;
+}

@@ -1,0 +1,74 @@
+# Render Blueprint — separate DEVELOPMENT and PRODUCTION environments.
+# Dev deploys from the `dev` branch, prod from `prod`.
+#
+# Env setup: ONE file per side, uploaded to both of its services
+#   backend/.env  -> apex-api + apex-api-dev                     (Environment → "Add from .env")
+#   frontend/.env -> apex-command-centre + apex-command-centre-dev
+# Each file holds DEV_* and PROD_* values; APP_ENV below tells each service which set to read.
+# Never commit the real .env files.
+#
+# `--include=dev`: NODE_ENV=production would otherwise make `npm ci` skip the build tools.
+# Each API runs Express + Socket.io on one port; each web app is a static site.
+
+services:
+  # ---------------------------------------------------------------- PRODUCTION
+  - type: web
+    name: apex-api
+    runtime: node
+    branch: prod
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build -w backend
+    startCommand: npm run start -w backend
+    healthCheckPath: /api/health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "1"
+
+  - type: web
+    name: apex-command-centre
+    runtime: static
+    branch: prod
+    buildCommand: npm ci --include=dev && npm run build -w frontend
+    staticPublishPath: frontend/dist
+    envVars:
+      - key: APP_ENV
+        value: production
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+
+  # --------------------------------------------------------------- DEVELOPMENT
+  - type: web
+    name: apex-api-dev
+    runtime: node
+    branch: dev
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build -w backend
+    startCommand: npm run start -w backend
+    healthCheckPath: /api/health
+    envVars:
+      - key: APP_ENV
+        value: development
+      - key: NODE_ENV
+        value: development
+      - key: TRUST_PROXY
+        value: "1"
+
+  - type: web
+    name: apex-command-centre-dev
+    runtime: static
+    branch: dev
+    buildCommand: npm ci --include=dev && npm run build:dev -w frontend
+    staticPublishPath: frontend/dist
+    envVars:
+      - key: APP_ENV
+        value: development
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
